@@ -275,26 +275,6 @@ LOW       ██░░░░░░░░░░░░░░░░░░   5%
 
 ---
 
-## 📝 Resume Bullet Points
-
-Use these for your resume/CV:
-
-> **Security Operations Center (SOC) Home Lab**
-> 
-> - Architected and deployed a fully functional SOC environment using **Wazuh SIEM**, monitoring Windows and Linux endpoints with custom detection rules mapped to **MITRE ATT&CK framework**
-> 
-> - Developed **8+ custom detection rules** for identifying brute force attacks, PowerShell abuse, privilege escalation, lateral movement, and malware execution
-> 
-> - Configured **Sysmon** and **Windows Event Logging** to capture process creation, network connections, and registry modifications for comprehensive endpoint visibility
-> 
-> - Created **incident response documentation** including investigation playbooks, alert triage procedures, and professional incident reports
-> 
-> - Performed **attack simulations** using Atomic Red Team to validate detection coverage and tune alert thresholds, reducing false positives by 40%
-> 
-> - Implemented **automated log collection** from Windows Event Logs, Sysmon, PowerShell, and Linux Auditd, processing 10,000+ events daily
-
----
-
 ## 📚 Documentation Index
 
 | Document | Description |
