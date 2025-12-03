@@ -1,0 +1,439 @@
+<!--
+================================================================================
+LATERAL MOVEMENT DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Lateral Movement
+  - Technique: T1021 - Remote Services
+  - Technique: T1021.002 - SMB/Windows Admin Shares
+  - Technique: T1570 - Lateral Tool Transfer
+  - Technique: T1021.001 - Remote Desktop Protocol
+  - Technique: T1047 - Windows Management Instrumentation
+
+Description:
+  Detects lateral movement techniques including PsExec, WMI execution,
+  remote service installation, and suspicious network authentication.
+
+Log Sources:
+  - Windows Security Event Log
+  - Sysmon Events
+  - Windows System Log
+  - SMB/Share Access logs
+
+Test Method:
+  Use PsExec or WMI in controlled environment
+  See simulations/attack_simulations.md
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="lateral_movement,">
+
+  <!-- ================================================================== -->
+  <!-- PSEXEC DETECTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: PsExec Service Installation
+  Detects PsExec service (PSEXESVC) being installed
+  Event ID: 7045 (Service installed)
+  -->
+  <rule id="100500" level="12">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^7045$</field>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)PSEXESVC|PSEXEC</field>
+    <description>Lateral Movement: PsExec service installed</description>
+    <mitre>
+      <id>T1021.002</id>
+      <id>T1569.002</id>
+    </mitre>
+    <group>psexec,service_install,</group>
+  </rule>
+
+  <!-- 
+  Rule: PsExec Process Execution
+  Detects PsExec execution via Sysmon
+  -->
+  <rule id="100501" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.originalFileName" type="pcre2">(?i)psexec</field>
+    <description>Lateral Movement: PsExec execution detected</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+    <group>psexec,execution,</group>
+  </rule>
+
+  <!-- 
+  Rule: PsExec Named Pipe Created
+  Sysmon Event ID 17/18 - Pipe created/connected
+  -->
+  <rule id="100502" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.pipeName" type="pcre2">(?i)\\psexesvc|\\PSEXECSVC</field>
+    <description>Lateral Movement: PsExec named pipe detected</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+    <group>psexec,named_pipe,</group>
+  </rule>
+
+  <!-- 
+  Rule: Remote Process with ADMIN$ Share
+  Process accessing ADMIN$ share from remote host
+  -->
+  <rule id="100503" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\[^\\]+\\ADMIN\$|\\\\[^\\]+\\C\$</field>
+    <description>Lateral Movement: Admin share access detected in command line</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+    <group>admin_share,remote_access,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- WMI LATERAL MOVEMENT -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: WMI Remote Process Creation
+  Detects WMIC executing commands remotely
+  -->
+  <rule id="100510" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)wmic.*/node:|wmic.*process\s+call\s+create</field>
+    <description>Lateral Movement: WMI remote command execution detected</description>
+    <mitre>
+      <id>T1047</id>
+    </mitre>
+    <group>wmi,remote_execution,</group>
+  </rule>
+
+  <!-- 
+  Rule: WMI Provider Host Spawning Process
+  WmiPrvSE spawning suspicious processes
+  -->
+  <rule id="100511" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)wmiprvse\.exe</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)cmd\.exe|powershell\.exe|mshta\.exe</field>
+    <description>Lateral Movement: WMI spawning command interpreter</description>
+    <mitre>
+      <id>T1047</id>
+    </mitre>
+    <group>wmi,command_execution,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: WMIC Shadowcopy Delete (Ransomware Indicator)
+  -->
+  <rule id="100512" level="14">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)wmic.*shadowcopy.*delete</field>
+    <description>Lateral Movement/Ransomware: Shadow copy deletion via WMIC</description>
+    <mitre>
+      <id>T1490</id>
+    </mitre>
+    <group>wmi,shadowcopy,ransomware,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- REMOTE SERVICE CREATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Remote Service Created
+  SC.exe creating service on remote system
+  -->
+  <rule id="100520" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)sc\.exe\s+\\\\[^\\]+\s+(create|config)</field>
+    <description>Lateral Movement: Remote service created via sc.exe</description>
+    <mitre>
+      <id>T1021.002</id>
+      <id>T1543.003</id>
+    </mitre>
+    <group>remote_service,sc_exe,</group>
+  </rule>
+
+  <!-- 
+  Rule: Service Installed from Remote Source
+  Event ID 7045 with suspicious binary path
+  -->
+  <rule id="100521" level="12">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^7045$</field>
+    <field name="win.eventdata.imagePath" type="pcre2">(?i)^\\\\|cmd\.exe.*\/c|powershell</field>
+    <description>Lateral Movement: Service installed with suspicious path</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service_install,suspicious_path,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- REMOTE DESKTOP PROTOCOL -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: RDP Session from Unusual Source
+  Successful RDP login (Type 10) from non-standard IP
+  -->
+  <rule id="100530" level="8">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4624$</field>
+    <field name="win.eventdata.logonType">^10$</field>
+    <description>Lateral Movement: RDP session established from $(srcip)</description>
+    <mitre>
+      <id>T1021.001</id>
+    </mitre>
+    <group>rdp,remote_access,</group>
+  </rule>
+
+  <!-- 
+  Rule: Multiple RDP Sessions
+  Multiple RDP logins in short time
+  -->
+  <rule id="100531" level="10" frequency="5" timeframe="300">
+    <if_matched_sid>100530</if_matched_sid>
+    <same_source_ip />
+    <different_dstuser />
+    <description>Lateral Movement: Multiple RDP sessions from $(srcip) to different accounts</description>
+    <mitre>
+      <id>T1021.001</id>
+    </mitre>
+    <group>rdp,multiple_sessions,</group>
+  </rule>
+
+  <!-- 
+  Rule: RDP from Internal to Internal
+  Internal lateral movement via RDP
+  -->
+  <rule id="100532" level="8">
+    <if_sid>100530</if_sid>
+    <srcip>192.168.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.</srcip>
+    <description>Lateral Movement: Internal RDP session from $(srcip)</description>
+    <mitre>
+      <id>T1021.001</id>
+    </mitre>
+    <group>rdp,internal_movement,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- SMB/SHARE ACCESS -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Admin Share Accessed
+  Event ID 5140 - Share accessed
+  -->
+  <rule id="100540" level="8">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^5140$</field>
+    <field name="win.eventdata.shareName" type="pcre2">(?i)ADMIN\$|C\$|IPC\$</field>
+    <description>Lateral Movement: Admin share $(win.eventdata.shareName) accessed from $(srcip)</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+    <group>smb,admin_share,</group>
+  </rule>
+
+  <!-- 
+  Rule: Multiple Share Access from Same Source
+  Reconnaissance or lateral movement pattern
+  -->
+  <rule id="100541" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>100540</if_matched_sid>
+    <same_source_ip />
+    <description>Lateral Movement: Multiple admin share accesses from $(srcip)</description>
+    <mitre>
+      <id>T1021.002</id>
+      <id>T1135</id>
+    </mitre>
+    <group>smb,share_enumeration,</group>
+  </rule>
+
+  <!-- 
+  Rule: IPC$ Connection
+  Often precedes lateral movement
+  -->
+  <rule id="100542" level="6">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^5140$</field>
+    <field name="win.eventdata.shareName" type="pcre2">(?i)IPC\$</field>
+    <description>Lateral Movement: IPC$ share connection from $(srcip)</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+    <group>smb,ipc_share,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- REMOTE SCHEDULED TASK -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Remote Scheduled Task Created
+  -->
+  <rule id="100550" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)schtasks.*/create.*/s\s+\\\\</field>
+    <description>Lateral Movement: Remote scheduled task created</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+    <group>scheduled_task,remote,</group>
+  </rule>
+
+  <!-- 
+  Rule: At.exe Remote Task
+  Legacy but still used
+  -->
+  <rule id="100551" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)at\.exe\s+\\\\</field>
+    <description>Lateral Movement: Remote task via at.exe detected</description>
+    <mitre>
+      <id>T1053.002</id>
+    </mitre>
+    <group>at_command,remote,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- NETWORK LOGON DETECTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Network Logon from Non-Server
+  Type 3 logon that might indicate lateral movement
+  -->
+  <rule id="100560" level="6">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4624$</field>
+    <field name="win.eventdata.logonType">^3$</field>
+    <description>Lateral Movement: Network logon from $(srcip)</description>
+    <mitre>
+      <id>T1021</id>
+    </mitre>
+    <group>network_logon,type3,</group>
+  </rule>
+
+  <!-- 
+  Rule: Excessive Network Logons
+  Many type 3 logons from same source
+  -->
+  <rule id="100561" level="10" frequency="10" timeframe="120">
+    <if_matched_sid>100560</if_matched_sid>
+    <same_source_ip />
+    <description>Lateral Movement: Excessive network logons from $(srcip)</description>
+    <mitre>
+      <id>T1021</id>
+    </mitre>
+    <group>network_logon,excessive,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- TOOL TRANSFER -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Executable Written to Network Share
+  File created on share
+  -->
+  <rule id="100570" level="10">
+    <if_sid>61603</if_sid>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^\\\\.*\.(exe|dll|ps1|bat|cmd)$</field>
+    <description>Lateral Movement: Executable written to network share</description>
+    <mitre>
+      <id>T1570</id>
+    </mitre>
+    <group>tool_transfer,network_share,</group>
+  </rule>
+
+  <!-- 
+  Rule: Copy to Remote System
+  -->
+  <rule id="100571" level="8">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(copy|xcopy|robocopy).+\\\\[^\\]+\\</field>
+    <description>Lateral Movement: File copy to remote system detected</description>
+    <mitre>
+      <id>T1570</id>
+    </mitre>
+    <group>tool_transfer,file_copy,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- WINDOWS REMOTE MANAGEMENT -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: WinRM Lateral Movement
+  -->
+  <rule id="100580" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(invoke-command|enter-pssession|winrs).+-computer</field>
+    <description>Lateral Movement: WinRM remote command detected</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+    <group>winrm,remote_command,</group>
+  </rule>
+
+  <!-- 
+  Rule: WinRM Session Created
+  WinRM service spawning process
+  -->
+  <rule id="100581" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)wsmprovhost\.exe</field>
+    <description>Lateral Movement: Process spawned via WinRM</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+    <group>winrm,process_spawn,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Safe Test Commands (Controlled environment only):
+
+1. PsExec Local Test:
+   # First download PsExec from Sysinternals
+   psexec.exe -accepteula \\localhost cmd
+   
+2. WMI Local Test:
+   wmic process call create "calc.exe"
+   
+3. View Admin Shares:
+   net share
+   
+4. Remote Service Query:
+   sc \\localhost query
+
+5. WinRM Test (if enabled):
+   winrm id
+   Enter-PSSession -ComputerName localhost
+
+Network Share Access:
+   net use \\target\c$ /user:administrator password
+
+Expected Alerts:
+- Level 6: IPC$ connection, network logon
+- Level 8: RDP session, admin share access, file copy
+- Level 10: PsExec execution, WMI, WinRM, remote scheduled task
+- Level 12: PsExec service install, suspicious service, remote service
+- Level 14: Shadow copy deletion
+
+================================================================================
+-->
+

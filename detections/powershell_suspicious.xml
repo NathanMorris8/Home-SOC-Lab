@@ -1,0 +1,361 @@
+<!--
+================================================================================
+SUSPICIOUS POWERSHELL ACTIVITY DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Execution, Defense Evasion
+  - Technique: T1059.001 - PowerShell
+  - Technique: T1027 - Obfuscated Files or Information
+  - Technique: T1562.001 - Disable or Modify Tools
+
+Description:
+  Detects suspicious PowerShell usage including encoded commands, obfuscation,
+  download cradles, and AMSI bypass attempts commonly used by attackers.
+
+Log Sources:
+  - Windows PowerShell Operational Log (Event ID 4103, 4104)
+  - Sysmon Event ID 1 (Process Creation)
+  - Windows Security Log (Process Creation with command line)
+
+Test Method:
+  Run suspicious PowerShell commands in controlled lab environment
+  See simulations/attack_simulations.md for safe test commands
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="powershell,execution,">
+
+  <!-- ================================================================== -->
+  <!-- ENCODED/OBFUSCATED POWERSHELL -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: PowerShell Encoded Command Execution
+  Detects use of -EncodedCommand (-enc) parameter
+  Common in malware and attack tools
+  -->
+  <rule id="100200" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(-enc|-encodedcommand)\s+[A-Za-z0-9+/=]{20,}</field>
+    <description>PowerShell: Encoded command execution detected</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1027</id>
+    </mitre>
+    <group>execution,encoded_command,defense_evasion,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Base64 Encoded Script Block
+  Detects base64 patterns in script block logs
+  -->
+  <rule id="100201" level="10">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">\[System\.Convert\]::FromBase64String|::FromBase64</field>
+    <description>PowerShell: Base64 decoding in script block</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1027</id>
+    </mitre>
+    <group>execution,base64,obfuscation,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell String Concatenation Obfuscation
+  Detects heavy string concatenation used to evade detection
+  -->
+  <rule id="100202" level="8">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(\$[a-zA-Z0-9_]+\s*\+\s*){5,}</field>
+    <description>PowerShell: Possible string concatenation obfuscation detected</description>
+    <mitre>
+      <id>T1027</id>
+    </mitre>
+    <group>obfuscation,defense_evasion,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- DOWNLOAD CRADLES / REMOTE EXECUTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: PowerShell Download Cradle - IEX
+  Detects Invoke-Expression with web request (common download cradle)
+  -->
+  <rule id="100210" level="14">
+    <if_sid>92000,91802</if_sid>
+    <field name="win.eventdata.commandLine|win.eventdata.scriptBlockText" type="pcre2">(?i)(iex|invoke-expression).{0,50}(downloadstring|webclient|webrequest|invoke-webrequest|wget|curl)</field>
+    <description>PowerShell: Download cradle detected - Remote code execution attempt</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1105</id>
+    </mitre>
+    <group>execution,download_cradle,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Net.WebClient Usage
+  Detects creation of WebClient objects for downloading
+  -->
+  <rule id="100211" level="10">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)New-Object\s+Net\.WebClient|System\.Net\.WebClient</field>
+    <description>PowerShell: WebClient object creation detected</description>
+    <mitre>
+      <id>T1105</id>
+      <id>T1059.001</id>
+    </mitre>
+    <group>execution,web_client,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell DownloadFile Method
+  Detects file download operations
+  -->
+  <rule id="100212" level="10">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)\.downloadfile\s*\(|\.downloadstring\s*\(</field>
+    <description>PowerShell: File download operation detected</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>ingress_tool_transfer,download,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Invoke-WebRequest to Suspicious TLD
+  -->
+  <rule id="100213" level="8">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)invoke-webrequest.{0,100}\.(ru|cn|tk|top|xyz|pw|cc|su|ws)/</field>
+    <description>PowerShell: Web request to suspicious TLD detected</description>
+    <mitre>
+      <id>T1071.001</id>
+      <id>T1105</id>
+    </mitre>
+    <group>web_request,suspicious_tld,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- AMSI BYPASS ATTEMPTS -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: AMSI Bypass Attempt
+  Detects attempts to bypass Antimalware Scan Interface
+  -->
+  <rule id="100220" level="14">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)amsi\.dll|AmsiScanBuffer|AmsiInitFailed|amsiContext|amsiSession</field>
+    <description>PowerShell: AMSI bypass attempt detected</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,amsi_bypass,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: AMSI Memory Patching
+  Detects common AMSI patching techniques
+  -->
+  <rule id="100221" level="14">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)\[Ref\]\.Assembly\.GetType.*Amsi|VirtualProtect.*amsi</field>
+    <description>PowerShell: AMSI memory patching technique detected</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,amsi_patch,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- EXECUTION POLICY BYPASS -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Execution Policy Bypass
+  Detects attempts to bypass PowerShell execution policy
+  -->
+  <rule id="100230" level="8">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)-ex(ec|ecution)?p(olicy)?\s+(bypass|unrestricted|remotesigned)</field>
+    <description>PowerShell: Execution policy bypass detected</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+    <group>execution,policy_bypass,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell NoProfile Launch
+  Detects use of -NoProfile to avoid logging
+  -->
+  <rule id="100231" level="6">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)-nop(rofile)?</field>
+    <description>PowerShell: NoProfile execution detected</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+    <group>execution,no_profile,</group>
+  </rule>
+
+  <!-- 
+  Rule: Hidden Window Execution
+  Detects PowerShell launched with hidden window
+  -->
+  <rule id="100232" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)-w(indowstyle)?\s+hidden|-noninteractive</field>
+    <description>PowerShell: Hidden window execution detected</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1564.003</id>
+    </mitre>
+    <group>execution,hidden_window,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- SUSPICIOUS COMMANDS -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Credential Access via PowerShell
+  Detects credential dumping attempts
+  -->
+  <rule id="100240" level="14">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)mimikatz|sekurlsa|kerberos::list|lsadump|Get-Credential.*password|ConvertTo-SecureString</field>
+    <description>PowerShell: Potential credential access attempt detected</description>
+    <mitre>
+      <id>T1003</id>
+      <id>T1059.001</id>
+    </mitre>
+    <group>credential_access,mimikatz,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Reconnaissance Commands
+  Detects common reconnaissance via PowerShell
+  -->
+  <rule id="100241" level="6">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Get-ADUser|Get-ADComputer|Get-ADGroup|Get-NetUser|Get-NetComputer|Get-DomainController</field>
+    <description>PowerShell: Active Directory reconnaissance detected</description>
+    <mitre>
+      <id>T1087.002</id>
+      <id>T1018</id>
+    </mitre>
+    <group>discovery,reconnaissance,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Disable Security Features
+  Detects attempts to disable Windows security features
+  -->
+  <rule id="100242" level="12">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Set-MpPreference.*-DisableRealtimeMonitoring|Uninstall-WindowsFeature.*Windows-Defender</field>
+    <description>PowerShell: Attempt to disable security features detected</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,disable_security,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Add-Exclusion (Defender)
+  Detects attempts to add exclusions to Windows Defender
+  -->
+  <rule id="100243" level="10">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Add-MpPreference.*-Exclusion(Path|Extension|Process)</field>
+    <description>PowerShell: Windows Defender exclusion being added</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>defense_evasion,defender_exclusion,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Registry Persistence
+  Detects registry modifications for persistence
+  -->
+  <rule id="100244" level="10">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)New-ItemProperty.{0,100}(Run|RunOnce)|Set-ItemProperty.{0,100}(CurrentVersion\\Run)</field>
+    <description>PowerShell: Registry persistence mechanism detected</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>persistence,registry,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- PROCESS INJECTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: PowerShell Process Injection Indicators
+  Detects common process injection keywords
+  -->
+  <rule id="100250" level="14">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)VirtualAlloc|WriteProcessMemory|CreateRemoteThread|NtCreateThreadEx</field>
+    <description>PowerShell: Process injection indicators detected</description>
+    <mitre>
+      <id>T1055</id>
+    </mitre>
+    <group>process_injection,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: PowerShell Reflective Loading
+  Detects reflective assembly loading
+  -->
+  <rule id="100251" level="12">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)\[System\.Reflection\.Assembly\]::Load|Invoke-ReflectivePEInjection</field>
+    <description>PowerShell: Reflective assembly loading detected</description>
+    <mitre>
+      <id>T1620</id>
+    </mitre>
+    <group>reflective_loading,defense_evasion,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Safe Test Commands (Run in isolated lab only):
+
+1. Encoded Command:
+   powershell -enc VwByAGkAdABlAC0ASABvAHMAdAAgACIAdABlAHMAdAAiAA==
+   (This just runs: Write-Host "test")
+
+2. Download Cradle (safe - downloads nothing harmful):
+   powershell "IEX (New-Object Net.WebClient).DownloadString('http://localhost/test')"
+   
+3. Execution Policy Bypass:
+   powershell -ExecutionPolicy Bypass -File test.ps1
+   
+4. Hidden Window:
+   powershell -WindowStyle Hidden -Command "Get-Process"
+
+Expected Alerts:
+- Level 6: NoProfile, basic reconnaissance
+- Level 8: Suspicious TLD, execution policy bypass
+- Level 10: Base64, WebClient, hidden window, registry persistence
+- Level 12: Encoded command, disable security, reflective loading
+- Level 14: Download cradle, AMSI bypass, credential access, process injection
+
+================================================================================
+-->
+

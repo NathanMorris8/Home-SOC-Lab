@@ -1,0 +1,243 @@
+<!--
+================================================================================
+SERVICE INSTALLATION DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Persistence, Privilege Escalation
+  - Technique: T1543.003 - Create or Modify System Process: Windows Service
+  - Technique: T1569.002 - System Services: Service Execution
+
+Description:
+  Detects new service installations and modifications that may indicate
+  persistence mechanisms, backdoors, or lateral movement.
+
+Log Sources:
+  - Windows System Event Log (Event ID 7045)
+  - Windows Security Event Log (Event ID 4697)
+  - Sysmon Registry Events
+  - Linux systemd logs
+
+Test Method:
+  Create and delete test services
+  See simulations/attack_simulations.md
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="service,persistence,">
+
+  <!-- ================================================================== -->
+  <!-- WINDOWS SERVICE INSTALLATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: New Windows Service Installed
+  Event ID: 7045 - Service installed
+  -->
+  <rule id="100800" level="8">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^7045$</field>
+    <description>Service: New Windows service installed - $(win.eventdata.serviceName)</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service_installed,</group>
+  </rule>
+
+  <!-- 
+  Rule: Service Installed with Suspicious Path
+  -->
+  <rule id="100801" level="12">
+    <if_sid>100800</if_sid>
+    <field name="win.eventdata.imagePath" type="pcre2">(?i)(\\temp\\|\\users\\|\\downloads\\|cmd\.exe|powershell)</field>
+    <description>Service: Service installed with suspicious path - $(win.eventdata.imagePath)</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service_installed,suspicious_path,</group>
+  </rule>
+
+  <!-- 
+  Rule: Service with cmd/PowerShell in Path
+  Often indicates malicious service
+  -->
+  <rule id="100802" level="14">
+    <if_sid>100800</if_sid>
+    <field name="win.eventdata.imagePath" type="pcre2">(?i)(cmd\.exe.*\/c|powershell\.exe.*-enc)</field>
+    <description>Service: Service executing command interpreter - CRITICAL</description>
+    <mitre>
+      <id>T1543.003</id>
+      <id>T1059</id>
+    </mitre>
+    <group>service_installed,command_execution,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Service Created via sc.exe
+  -->
+  <rule id="100803" level="8">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)sc\.exe\s+(create|config)</field>
+    <description>Service: Service created/modified via sc.exe</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>sc_create,command_line,</group>
+  </rule>
+
+  <!-- 
+  Rule: Service Binary Modified
+  Change to existing service binary
+  -->
+  <rule id="100804" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)sc\.exe.*config.*binpath</field>
+    <description>Service: Service binary path modified via sc.exe</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service_modified,binpath,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- SPECIFIC SUSPICIOUS SERVICES -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: PsExec Service Detected
+  -->
+  <rule id="100810" level="12">
+    <if_sid>100800</if_sid>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)^PSEXE</field>
+    <description>Service: PsExec service installed (potential lateral movement)</description>
+    <mitre>
+      <id>T1543.003</id>
+      <id>T1021.002</id>
+    </mitre>
+    <group>psexec,lateral_movement,</group>
+  </rule>
+
+  <!-- 
+  Rule: Known Attack Tool Service Names
+  -->
+  <rule id="100811" level="14">
+    <if_sid>100800</if_sid>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)(cobalt|beacon|meterpreter|empire|covenant)</field>
+    <description>Service: Known attack tool service name detected - CRITICAL</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>attack_tool,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Random-looking Service Name
+  Single word random characters
+  -->
+  <rule id="100812" level="10">
+    <if_sid>100800</if_sid>
+    <field name="win.eventdata.serviceName" type="pcre2">^[a-z]{8,16}$</field>
+    <description>Service: Service with random-looking name installed</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>random_name,suspicious,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- SERVICE FAILURE ABUSE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Service Failure Command Set
+  sc failure can run commands on service failure
+  -->
+  <rule id="100820" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)sc\.exe.*failure.*command=</field>
+    <description>Service: Service failure command configured (potential persistence)</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service_failure,persistence,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- LINUX SERVICE/SYSTEMD -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: New Systemd Service Created
+  -->
+  <rule id="100830" level="10">
+    <if_sid>550</if_sid>
+    <match type="pcre2">/etc/systemd/system/.*\.service</match>
+    <description>Service: New systemd service unit file created</description>
+    <mitre>
+      <id>T1543.002</id>
+    </mitre>
+    <group>systemd,linux_service,</group>
+  </rule>
+
+  <!-- 
+  Rule: Systemd Service Enabled
+  -->
+  <rule id="100831" level="8">
+    <if_sid>80700</if_sid>
+    <match>systemctl enable</match>
+    <description>Service: Systemd service enabled</description>
+    <mitre>
+      <id>T1543.002</id>
+    </mitre>
+    <group>systemd,service_enabled,</group>
+  </rule>
+
+  <!-- 
+  Rule: Init.d Script Created
+  -->
+  <rule id="100832" level="10">
+    <if_sid>550</if_sid>
+    <match>/etc/init.d/</match>
+    <description>Service: New init.d script created</description>
+    <mitre>
+      <id>T1543.002</id>
+    </mitre>
+    <group>initd,linux_service,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Windows Testing:
+1. Create Test Service:
+   sc create TestService binpath= "C:\Windows\System32\calc.exe" start= auto
+   
+2. Query Service:
+   sc query TestService
+   
+3. Delete Test Service:
+   sc delete TestService
+
+Linux Testing:
+1. View systemd services:
+   systemctl list-units --type=service
+   
+2. Check for new unit files:
+   ls -la /etc/systemd/system/
+
+Expected Alerts:
+- Level 8: Service installed, sc create, systemd enabled
+- Level 10: Suspicious path, binpath modified, random name
+- Level 12: cmd/powershell path, PsExec, failure command
+- Level 14: Attack tool names, command execution
+
+================================================================================
+-->
+

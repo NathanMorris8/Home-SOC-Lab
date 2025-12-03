@@ -1,0 +1,258 @@
+<!--
+================================================================================
+NEW USER ACCOUNT CREATION DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Persistence
+  - Technique: T1136 - Create Account
+  - Technique: T1136.001 - Local Account
+  - Technique: T1136.002 - Domain Account
+
+Description:
+  Detects creation of new user accounts on Windows and Linux systems,
+  which may indicate persistence mechanisms or unauthorized access.
+
+Log Sources:
+  - Windows Security Event Log (4720, 4722, 4732)
+  - Linux /var/log/auth.log (useradd, adduser)
+  - Linux Audit logs
+
+Test Method:
+  Create test user accounts (then delete)
+  See simulations/attack_simulations.md
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="account_creation,persistence,">
+
+  <!-- ================================================================== -->
+  <!-- WINDOWS USER ACCOUNT CREATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Windows Local User Account Created
+  Event ID: 4720 - User account created
+  -->
+  <rule id="100700" level="10">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4720$</field>
+    <description>Account: New Windows user created - $(win.eventdata.targetUserName) by $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>user_created,local_account,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- 
+  Rule: Windows User Account Enabled
+  Event ID: 4722 - User account enabled
+  -->
+  <rule id="100701" level="8">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4722$</field>
+    <description>Account: Windows user account enabled - $(win.eventdata.targetUserName)</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>user_enabled,</group>
+  </rule>
+
+  <!-- 
+  Rule: User Added to Administrators Group
+  Event ID: 4732 - Member added to security group
+  Critical - admin rights granted
+  -->
+  <rule id="100702" level="14">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4732$</field>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)Administrators</field>
+    <description>Account: User added to Administrators group - CRITICAL</description>
+    <mitre>
+      <id>T1136.001</id>
+      <id>T1098</id>
+    </mitre>
+    <group>admin_group,privilege_escalation,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: User Added to Remote Desktop Users
+  -->
+  <rule id="100703" level="10">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4732$</field>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)Remote Desktop Users</field>
+    <description>Account: User added to Remote Desktop Users group</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>rdp_users,</group>
+  </rule>
+
+  <!-- 
+  Rule: Net User Command Execution
+  Detects net user command for creating users
+  -->
+  <rule id="100704" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)net\s+user\s+\w+\s+.*/add</field>
+    <description>Account: User creation via net user command detected</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>net_user,command_line,</group>
+  </rule>
+
+  <!-- 
+  Rule: Hidden User Account Created
+  Username ending with $ (hidden in UI)
+  -->
+  <rule id="100705" level="14">
+    <if_sid>100700</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">\$$</field>
+    <description>Account: Hidden user account created (name ends with $) - CRITICAL</description>
+    <mitre>
+      <id>T1136.001</id>
+      <id>T1564</id>
+    </mitre>
+    <group>hidden_user,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: User Account Created by Non-Admin Process
+  Suspicious if created by unusual process
+  -->
+  <rule id="100706" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(powershell|cmd|wscript|cscript|mshta)\.exe</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)net\s+(user|localgroup).*/add</field>
+    <description>Account: User/group created via script - suspicious</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>scripted_account_creation,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- LINUX USER ACCOUNT CREATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Linux User Account Created
+  -->
+  <rule id="100710" level="10">
+    <if_sid>5901</if_sid>
+    <description>Account: New Linux user created - $(dstuser)</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>user_created,linux,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- 
+  Rule: Linux useradd Command
+  -->
+  <rule id="100711" level="10">
+    <if_sid>80700</if_sid>
+    <field name="audit.exe" type="pcre2">useradd|adduser</field>
+    <description>Account: Linux useradd/adduser command executed</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>useradd,linux,</group>
+  </rule>
+
+  <!-- 
+  Rule: User Added to sudo/wheel Group
+  -->
+  <rule id="100712" level="14">
+    <if_sid>5901</if_sid>
+    <match>sudo|wheel</match>
+    <description>Account: User added to sudo/wheel group - CRITICAL</description>
+    <mitre>
+      <id>T1136.001</id>
+      <id>T1098</id>
+    </mitre>
+    <group>sudo_group,privilege_escalation,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: /etc/passwd Modified
+  Direct modification of password file
+  -->
+  <rule id="100713" level="12">
+    <if_sid>550</if_sid>
+    <match>/etc/passwd</match>
+    <description>Account: /etc/passwd file modified</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>passwd_modified,</group>
+  </rule>
+
+  <!-- 
+  Rule: /etc/shadow Modified
+  -->
+  <rule id="100714" level="12">
+    <if_sid>550</if_sid>
+    <match>/etc/shadow</match>
+    <description>Account: /etc/shadow file modified</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>shadow_modified,</group>
+  </rule>
+
+  <!-- 
+  Rule: UID 0 Account Created
+  New account with root privileges
+  -->
+  <rule id="100715" level="14">
+    <if_sid>5901</if_sid>
+    <match>UID=0</match>
+    <description>Account: New account with UID 0 (root) created - CRITICAL</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>uid_zero,critical,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Windows Testing:
+1. Create Test User:
+   net user testuser Password123! /add
+   
+2. Add to Admin Group:
+   net localgroup Administrators testuser /add
+   
+3. Cleanup:
+   net user testuser /delete
+
+Linux Testing:
+1. Create Test User:
+   sudo useradd -m testuser
+   
+2. Add to sudo group:
+   sudo usermod -aG sudo testuser
+   
+3. Cleanup:
+   sudo userdel -r testuser
+
+Expected Alerts:
+- Level 8: User enabled
+- Level 10: User created, useradd command
+- Level 12: passwd/shadow modified, scripted creation
+- Level 14: Added to admin/sudo group, hidden user, UID 0
+
+================================================================================
+-->
+

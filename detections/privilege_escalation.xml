@@ -1,0 +1,398 @@
+<!--
+================================================================================
+PRIVILEGE ESCALATION DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Privilege Escalation
+  - Technique: T1068 - Exploitation for Privilege Escalation
+  - Technique: T1134 - Access Token Manipulation
+  - Technique: T1548 - Abuse Elevation Control Mechanism
+  - Technique: T1078 - Valid Accounts
+
+Description:
+  Detects attempts to escalate privileges through various methods including
+  exploits, credential abuse, and legitimate elevation mechanisms being
+  abused for malicious purposes.
+
+Log Sources:
+  - Windows Security Event Log
+  - Sysmon
+  - Linux Audit Logs
+  - Windows PowerShell Logs
+
+Test Method:
+  Use controlled privilege escalation simulations
+  See simulations/attack_simulations.md
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="privilege_escalation,">
+
+  <!-- ================================================================== -->
+  <!-- WINDOWS PRIVILEGE ESCALATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: UAC Bypass via Event Viewer
+  Detects common UAC bypass technique using eventvwr.exe
+  -->
+  <rule id="100300" level="14">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)eventvwr\.exe</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)cmd\.exe|powershell\.exe</field>
+    <description>Privilege Escalation: UAC bypass via Event Viewer detected</description>
+    <mitre>
+      <id>T1548.002</id>
+    </mitre>
+    <group>uac_bypass,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: UAC Bypass via fodhelper.exe
+  Common UAC bypass technique
+  -->
+  <rule id="100301" level="14">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)fodhelper\.exe</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)cmd\.exe|powershell\.exe</field>
+    <description>Privilege Escalation: UAC bypass via fodhelper.exe detected</description>
+    <mitre>
+      <id>T1548.002</id>
+    </mitre>
+    <group>uac_bypass,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Process with SeDebugPrivilege Token
+  Detects processes obtaining debug privileges
+  Sysmon Event ID: 10 (ProcessAccess with elevated privileges)
+  -->
+  <rule id="100302" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.grantedAccess" type="pcre2">0x1fffff|0x1f0fff|0x1f1fff</field>
+    <description>Privilege Escalation: Process obtained high privileges via debug access</description>
+    <mitre>
+      <id>T1134</id>
+    </mitre>
+    <group>token_manipulation,high_privileges,</group>
+  </rule>
+
+  <!-- 
+  Rule: Unusual Parent for Elevated Process
+  Detects cmd/powershell spawned by unusual parents with SYSTEM privileges
+  -->
+  <rule id="100303" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.user" type="pcre2">(?i)SYSTEM|NT AUTHORITY</field>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)notepad\.exe|calc\.exe|mspaint\.exe|wordpad\.exe</field>
+    <description>Privilege Escalation: Elevated process spawned from unusual parent</description>
+    <mitre>
+      <id>T1068</id>
+    </mitre>
+    <group>unusual_parent,exploitation,</group>
+  </rule>
+
+  <!-- 
+  Rule: Token Impersonation Detection
+  Detects use of known token impersonation tools
+  -->
+  <rule id="100304" level="14">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)incognito|impersonate_token|list_tokens|steal_token</field>
+    <description>Privilege Escalation: Token impersonation tool detected</description>
+    <mitre>
+      <id>T1134.001</id>
+    </mitre>
+    <group>token_impersonation,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Potentialy Dangerous Service Permissions
+  Detects modification of service permissions (for privilege escalation)
+  -->
+  <rule id="100305" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)sc\.exe.*(config|sdset).*(binpath|start|type)</field>
+    <description>Privilege Escalation: Service configuration modification detected</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service_modification,</group>
+  </rule>
+
+  <!-- 
+  Rule: Named Pipe Impersonation
+  Detects potential named pipe impersonation attacks
+  -->
+  <rule id="100306" level="12">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\\.\\pipe\\|ImpersonateNamedPipeClient</field>
+    <description>Privilege Escalation: Named pipe impersonation indicators detected</description>
+    <mitre>
+      <id>T1134.001</id>
+    </mitre>
+    <group>named_pipe,impersonation,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- WINDOWS SENSITIVE PRIVILEGE USE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Sensitive Privilege Use (SeDebugPrivilege)
+  Windows Event ID: 4673 - Sensitive Privilege Use
+  -->
+  <rule id="100310" level="10">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4673$</field>
+    <field name="win.eventdata.privilegeList" type="pcre2">SeDebugPrivilege</field>
+    <description>Privilege Escalation: SeDebugPrivilege used by $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1134</id>
+    </mitre>
+    <group>sensitive_privilege,debug_privilege,</group>
+  </rule>
+
+  <!-- 
+  Rule: Sensitive Privilege Use (SeTcbPrivilege)
+  Act as part of the operating system
+  -->
+  <rule id="100311" level="12">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4673$</field>
+    <field name="win.eventdata.privilegeList" type="pcre2">SeTcbPrivilege</field>
+    <description>Privilege Escalation: SeTcbPrivilege (act as OS) used by $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1134</id>
+    </mitre>
+    <group>sensitive_privilege,tcb_privilege,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: SeImpersonatePrivilege Abuse
+  Common in potato-style attacks
+  -->
+  <rule id="100312" level="10">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4673$</field>
+    <field name="win.eventdata.privilegeList" type="pcre2">SeImpersonatePrivilege</field>
+    <description>Privilege Escalation: SeImpersonatePrivilege used</description>
+    <mitre>
+      <id>T1134.001</id>
+    </mitre>
+    <group>sensitive_privilege,impersonate,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- LINUX PRIVILEGE ESCALATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: SUID Binary Execution by Non-Root
+  Detects execution of SUID binaries (potential privesc)
+  -->
+  <rule id="100320" level="8">
+    <if_sid>80700</if_sid>
+    <field name="audit.key">^privilege_escalation$</field>
+    <description>Linux: SUID/SGID binary executed - potential privilege escalation</description>
+    <mitre>
+      <id>T1548.001</id>
+    </mitre>
+    <group>suid,privilege_escalation,</group>
+  </rule>
+
+  <!-- 
+  Rule: Sudo Command Execution
+  Monitors sudo usage
+  -->
+  <rule id="100321" level="6">
+    <if_sid>5401</if_sid>
+    <match>sudo:</match>
+    <description>Linux: Sudo command executed by $(srcuser)</description>
+    <mitre>
+      <id>T1548.003</id>
+    </mitre>
+    <group>sudo,privilege_escalation,</group>
+  </rule>
+
+  <!-- 
+  Rule: Failed Sudo Attempt
+  Detects failed privilege escalation via sudo
+  -->
+  <rule id="100322" level="10">
+    <if_sid>5401</if_sid>
+    <match>NOT in sudoers|authentication failure</match>
+    <description>Linux: Failed sudo attempt by $(srcuser)</description>
+    <mitre>
+      <id>T1548.003</id>
+    </mitre>
+    <group>sudo,failed_privilege_escalation,</group>
+  </rule>
+
+  <!-- 
+  Rule: Multiple Failed Sudo Attempts
+  Brute force sudo password guessing
+  -->
+  <rule id="100323" level="12" frequency="3" timeframe="120">
+    <if_matched_sid>100322</if_matched_sid>
+    <same_source_ip />
+    <description>Linux: Multiple failed sudo attempts - possible privilege escalation attack</description>
+    <mitre>
+      <id>T1548.003</id>
+      <id>T1110</id>
+    </mitre>
+    <group>sudo,brute_force,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Sudoers File Modification
+  Critical - modification of privilege configuration
+  -->
+  <rule id="100324" level="14">
+    <if_sid>550</if_sid>
+    <match>/etc/sudoers</match>
+    <description>Linux: Sudoers file modified - privilege configuration change</description>
+    <mitre>
+      <id>T1548.003</id>
+    </mitre>
+    <group>sudoers,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Su to Root
+  Monitors successful privilege escalation to root
+  -->
+  <rule id="100325" level="8">
+    <if_sid>5300</if_sid>
+    <match>Successful su for root</match>
+    <description>Linux: Successful su to root by $(srcuser)</description>
+    <mitre>
+      <id>T1548.003</id>
+    </mitre>
+    <group>su,root_access,</group>
+  </rule>
+
+  <!-- 
+  Rule: Pkexec Execution
+  PolicyKit privilege escalation
+  -->
+  <rule id="100326" level="8">
+    <if_sid>80700</if_sid>
+    <field name="audit.exe" type="pcre2">pkexec</field>
+    <description>Linux: Pkexec privilege escalation used</description>
+    <mitre>
+      <id>T1548.003</id>
+    </mitre>
+    <group>pkexec,privilege_escalation,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- CREDENTIAL-BASED PRIVILEGE ESCALATION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Pass-the-Hash Indicators
+  Detects potential PTH attack patterns
+  -->
+  <rule id="100330" level="12">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4624$</field>
+    <field name="win.eventdata.logonType">^9$</field>
+    <description>Privilege Escalation: NewCredentials logon (possible Pass-the-Hash)</description>
+    <mitre>
+      <id>T1550.002</id>
+    </mitre>
+    <group>pass_the_hash,credential_abuse,</group>
+  </rule>
+
+  <!-- 
+  Rule: Over-Pass-the-Hash (Pass-the-Key)
+  Detects Kerberos ticket manipulation
+  -->
+  <rule id="100331" level="12">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4768$</field>
+    <field name="win.eventdata.preAuthType">^0$</field>
+    <description>Privilege Escalation: Kerberos pre-authentication bypass detected</description>
+    <mitre>
+      <id>T1550.003</id>
+    </mitre>
+    <group>kerberos,overpass_the_hash,</group>
+  </rule>
+
+  <!-- 
+  Rule: Runas Execution
+  Detects use of runas for privilege escalation
+  -->
+  <rule id="100332" level="8">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)runas\.exe</field>
+    <description>Privilege Escalation: Runas.exe executed</description>
+    <mitre>
+      <id>T1134.002</id>
+    </mitre>
+    <group>runas,credential_use,</group>
+  </rule>
+
+  <!-- 
+  Rule: Runas with /savecred
+  Stored credentials abuse
+  -->
+  <rule id="100333" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)runas.*/savecred</field>
+    <description>Privilege Escalation: Runas.exe with saved credentials</description>
+    <mitre>
+      <id>T1134.002</id>
+    </mitre>
+    <group>runas,saved_credentials,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Windows Testing (SAFE):
+
+1. Sensitive Privilege Event:
+   - Enable "Audit Privilege Use" in Local Security Policy
+   - Run any debugger or attach to process
+   - Check Event ID 4673
+
+2. Runas Testing:
+   runas /user:Administrator cmd
+   (Will prompt for password)
+
+3. Service Permission Check:
+   sc qc spooler
+   sc sdshow spooler
+
+Linux Testing:
+
+1. Sudo Testing:
+   sudo ls
+   sudo whoami
+
+2. Failed Sudo:
+   sudo -u root su (with wrong password)
+
+3. Su Command:
+   su - root
+
+Expected Alerts:
+- Level 6: Normal sudo usage
+- Level 8: SUID execution, su to root, runas
+- Level 10: Failed sudo, sensitive privileges
+- Level 12: Multiple failures, PTH indicators
+- Level 14: UAC bypass, token manipulation, sudoers modified
+
+================================================================================
+-->
+

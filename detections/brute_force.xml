@@ -1,0 +1,221 @@
+<!--
+================================================================================
+BRUTE FORCE LOGIN DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Credential Access, Initial Access
+  - Technique: T1110 - Brute Force
+  - Sub-technique: T1110.001 - Password Guessing, T1110.003 - Password Spraying
+
+Description:
+  Detects multiple failed authentication attempts that may indicate a brute 
+  force attack against Windows or Linux systems.
+
+Log Sources:
+  - Windows Security Event Log (Event ID 4625 - Failed Logon)
+  - Linux /var/log/auth.log (PAM, SSH authentication)
+  - Wazuh authentication decoder
+
+Test Method:
+  Windows: Run failed login attempts via RDP or runas
+  Linux: ssh invaliduser@target multiple times
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="brute_force,authentication,">
+
+  <!-- ================================================================== -->
+  <!-- WINDOWS BRUTE FORCE DETECTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Multiple Windows Failed Logins (5 in 2 minutes)
+  Triggers when 5+ failed login attempts occur within 2 minutes from same source
+  -->
+  <rule id="100100" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_source_ip />
+    <description>Windows: Possible brute force attack detected - $(srcip) - Multiple failed login attempts</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1110.001</id>
+    </mitre>
+    <group>authentication_failed,brute_force,pci_dss_10.2.4,pci_dss_11.4,gpg13_7.1,</group>
+  </rule>
+
+  <!-- 
+  Rule: Windows Account Lockout
+  Detects when an account gets locked out due to too many failed attempts
+  Event ID: 4740
+  -->
+  <rule id="100101" level="12">
+    <if_sid>60118</if_sid>
+    <field name="win.system.eventID">^4740$</field>
+    <description>Windows: Account $(win.eventdata.targetUserName) has been locked out</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failed,account_lockout,pci_dss_10.2.4,</group>
+  </rule>
+
+  <!-- 
+  Rule: Windows Failed Login with Explicit Credentials
+  Detects failed login attempts using explicit credentials (type 10)
+  Event ID: 4625 with LogonType 10 (RemoteInteractive/RDP)
+  -->
+  <rule id="100102" level="8" frequency="3" timeframe="60">
+    <if_matched_sid>60122</if_matched_sid>
+    <field name="win.eventdata.logonType">^10$</field>
+    <same_source_ip />
+    <description>Windows: Multiple failed RDP login attempts from $(srcip)</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1021.001</id>
+    </mitre>
+    <group>authentication_failed,brute_force,rdp,</group>
+  </rule>
+
+  <!-- 
+  Rule: High Volume Failed Logins (Spray Attack Pattern)
+  Detects when many accounts are targeted in short time (password spraying)
+  -->
+  <rule id="100103" level="14" frequency="10" timeframe="300">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_source_ip />
+    <different_dstuser />
+    <description>Windows: Password spraying attack suspected - $(srcip) targeting multiple accounts</description>
+    <mitre>
+      <id>T1110.003</id>
+    </mitre>
+    <group>authentication_failed,password_spray,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- LINUX BRUTE FORCE DETECTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Multiple Linux SSH Failed Logins
+  Triggers on 5+ failed SSH attempts in 2 minutes
+  -->
+  <rule id="100110" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>5710</if_matched_sid>
+    <same_source_ip />
+    <description>Linux: SSH brute force attack from $(srcip) - Multiple failed authentication attempts</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1110.001</id>
+    </mitre>
+    <group>authentication_failed,brute_force,sshd,pci_dss_10.2.4,</group>
+  </rule>
+
+  <!-- 
+  Rule: Linux SSH Failed Login for Invalid User
+  Detects attempts to login with non-existent usernames
+  -->
+  <rule id="100111" level="6">
+    <if_sid>5710</if_sid>
+    <match>Invalid user</match>
+    <description>Linux: SSH login attempt for invalid user from $(srcip)</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>authentication_failed,invalid_user,sshd,</group>
+  </rule>
+
+  <!-- 
+  Rule: Multiple Invalid User Attempts
+  Credential enumeration - trying many usernames
+  -->
+  <rule id="100112" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>100111</if_matched_sid>
+    <same_source_ip />
+    <description>Linux: User enumeration attempt from $(srcip) - Multiple invalid usernames tried</description>
+    <mitre>
+      <id>T1078</id>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failed,user_enumeration,</group>
+  </rule>
+
+  <!-- 
+  Rule: Linux PAM Authentication Failures
+  General PAM authentication failure detection
+  -->
+  <rule id="100113" level="8" frequency="5" timeframe="120">
+    <if_matched_sid>5503</if_matched_sid>
+    <same_source_ip />
+    <description>Linux: Multiple PAM authentication failures from $(srcip)</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failed,pam,brute_force,</group>
+  </rule>
+
+  <!-- 
+  Rule: Root Login Brute Force
+  Higher severity for attacks targeting root account
+  -->
+  <rule id="100114" level="12" frequency="3" timeframe="120">
+    <if_matched_sid>5710</if_matched_sid>
+    <user>root</user>
+    <same_source_ip />
+    <description>Linux: Brute force attack targeting root account from $(srcip)</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078.003</id>
+    </mitre>
+    <group>authentication_failed,brute_force,root,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- DISTRIBUTED BRUTE FORCE DETECTION -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Distributed Brute Force (Multiple Sources)
+  Detects when single account is targeted from multiple IPs
+  -->
+  <rule id="100120" level="12" frequency="5" timeframe="300">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_dstuser />
+    <different_source_ip />
+    <description>Distributed brute force: Account $(dstuser) targeted from multiple sources</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failed,distributed_attack,critical,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Windows Testing:
+1. Open Command Prompt
+2. Run: runas /user:fakeuser cmd
+3. Enter wrong password 5+ times
+4. Check Wazuh for alert
+
+Linux Testing:
+1. From another machine or localhost:
+   for i in {1..6}; do ssh fakeuser@target; done
+2. Enter wrong password each time
+3. Check Wazuh dashboard for brute_force alerts
+
+Expected Alert Levels:
+- Level 6: Single failed attempt with invalid user
+- Level 8: Multiple failed attempts (low threshold)
+- Level 10: Brute force detected (5+ attempts)
+- Level 12: Critical accounts or lockouts
+- Level 14: Password spraying detected
+
+================================================================================
+-->

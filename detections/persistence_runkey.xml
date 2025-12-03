@@ -1,0 +1,386 @@
+<!--
+================================================================================
+REGISTRY PERSISTENCE DETECTION RULES
+================================================================================
+
+MITRE ATT&CK Mapping:
+  - Tactic: Persistence
+  - Technique: T1547.001 - Registry Run Keys / Startup Folder
+  - Technique: T1547.004 - Winlogon Helper DLL
+  - Technique: T1546.001 - Change Default File Association
+  - Technique: T1112 - Modify Registry
+
+Description:
+  Detects registry modifications used to establish persistence, including
+  Run keys, Winlogon entries, file associations, and other autostart
+  locations commonly abused by attackers.
+
+Log Sources:
+  - Sysmon Event ID 12, 13, 14 (Registry events)
+  - Windows Security Log Event ID 4657 (Registry modification)
+
+Test Method:
+  Add harmless registry entries to autostart locations
+  See simulations/attack_simulations.md
+  
+Author: Home SOC Lab
+Version: 1.0
+================================================================================
+-->
+
+<group name="persistence,registry,">
+
+  <!-- ================================================================== -->
+  <!-- REGISTRY RUN KEY MODIFICATIONS -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Registry Run Key Modification
+  Detects new entries in common persistence locations
+  Sysmon Event ID: 13 (Registry value set)
+  -->
+  <rule id="100400" level="10">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\CurrentVersion\\Run[^\\]*$</field>
+    <field name="win.eventdata.eventType">SetValue</field>
+    <description>Persistence: Registry Run key modified - $(win.eventdata.targetObject)</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>run_key,autostart,</group>
+  </rule>
+
+  <!-- 
+  Rule: Registry RunOnce Key Modification
+  RunOnce entries execute once then delete themselves
+  -->
+  <rule id="100401" level="10">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\CurrentVersion\\RunOnce</field>
+    <field name="win.eventdata.eventType">SetValue</field>
+    <description>Persistence: Registry RunOnce key modified - $(win.eventdata.targetObject)</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>runonce_key,autostart,</group>
+  </rule>
+
+  <!-- 
+  Rule: HKLM Run Key (System-wide persistence)
+  Higher severity - affects all users
+  -->
+  <rule id="100402" level="12">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run</field>
+    <field name="win.eventdata.eventType">SetValue</field>
+    <description>Persistence: HKLM Run key modified (system-wide) - $(win.eventdata.details)</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>run_key,hklm,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Run Key with Suspicious Value
+  Detects run keys pointing to suspicious locations
+  -->
+  <rule id="100403" level="14">
+    <if_sid>100400,100401,100402</if_sid>
+    <field name="win.eventdata.details" type="pcre2">(?i)(\\temp\\|\\appdata\\local\\temp|\\downloads\\|powershell|cmd\.exe.*\/c|wscript|cscript)</field>
+    <description>Persistence: Run key with suspicious executable path detected</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>run_key,suspicious_path,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- WINLOGON PERSISTENCE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Winlogon Shell Modification
+  Modifying the shell that runs at logon
+  -->
+  <rule id="100410" level="14">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Winlogon\\Shell</field>
+    <description>Persistence: Winlogon Shell modified - CRITICAL</description>
+    <mitre>
+      <id>T1547.004</id>
+    </mitre>
+    <group>winlogon,shell_modification,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Winlogon Userinit Modification
+  -->
+  <rule id="100411" level="14">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Winlogon\\Userinit</field>
+    <description>Persistence: Winlogon Userinit modified - CRITICAL</description>
+    <mitre>
+      <id>T1547.004</id>
+    </mitre>
+    <group>winlogon,userinit,critical,</group>
+  </rule>
+
+  <!-- 
+  Rule: Winlogon Notify Package
+  DLL loaded at logon
+  -->
+  <rule id="100412" level="12">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Winlogon\\Notify</field>
+    <description>Persistence: Winlogon Notify package modified</description>
+    <mitre>
+      <id>T1547.004</id>
+    </mitre>
+    <group>winlogon,notify,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- STARTUP FOLDER PERSISTENCE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: File Added to Startup Folder
+  Sysmon Event ID: 11 (FileCreate)
+  -->
+  <rule id="100420" level="10">
+    <if_sid>61603</if_sid>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\\Start Menu\\Programs\\Startup\\</field>
+    <description>Persistence: File added to Startup folder - $(win.eventdata.targetFilename)</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>startup_folder,autostart,</group>
+  </rule>
+
+  <!-- 
+  Rule: Suspicious File in Startup Folder
+  Script or executable in startup
+  -->
+  <rule id="100421" level="12">
+    <if_sid>100420</if_sid>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\.(bat|cmd|vbs|vbe|js|jse|ps1|exe|lnk)$</field>
+    <description>Persistence: Executable/script added to Startup folder - $(win.eventdata.targetFilename)</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>startup_folder,executable,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- SCHEDULED TASK PERSISTENCE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Scheduled Task Registry Modification
+  -->
+  <rule id="100430" level="8">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Schedule\\TaskCache\\(Tasks|Tree)</field>
+    <description>Persistence: Scheduled Task registry modified</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+    <group>scheduled_task,registry,</group>
+  </rule>
+
+  <!-- 
+  Rule: Scheduled Task Created via Command Line
+  Sysmon Process Create
+  -->
+  <rule id="100431" level="10">
+    <if_sid>92000</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)schtasks.*/create</field>
+    <description>Persistence: Scheduled task created via command line</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+    <group>scheduled_task,command_line,</group>
+  </rule>
+
+  <!-- 
+  Rule: Suspicious Scheduled Task
+  Task with suspicious characteristics
+  -->
+  <rule id="100432" level="12">
+    <if_sid>100431</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(powershell|cmd|wscript|cscript|mshta).*(\/tr|/sc\s+(onstart|onlogon|onidle))</field>
+    <description>Persistence: Suspicious scheduled task created</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+    <group>scheduled_task,suspicious,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- SERVICE PERSISTENCE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: Service Registry Modification
+  -->
+  <rule id="100440" level="8">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Services\\[^\\]+\\(ImagePath|Start|Type)</field>
+    <description>Persistence: Windows Service registry modified - $(win.eventdata.targetObject)</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service,registry,</group>
+  </rule>
+
+  <!-- 
+  Rule: New Service ImagePath Set
+  -->
+  <rule id="100441" level="10">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Services\\[^\\]+\\ImagePath$</field>
+    <field name="win.eventdata.eventType">SetValue</field>
+    <description>Persistence: Service ImagePath modified - $(win.eventdata.details)</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>service,imagepath,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- FILE ASSOCIATION HIJACKING -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: File Association Modification
+  -->
+  <rule id="100450" level="10">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Classes\\(\.[^\\]+|exefile|batfile|cmdfile)\\</field>
+    <description>Persistence: File association modified - $(win.eventdata.targetObject)</description>
+    <mitre>
+      <id>T1546.001</id>
+    </mitre>
+    <group>file_association,</group>
+  </rule>
+
+  <!-- 
+  Rule: EXE File Handler Hijacking
+  -->
+  <rule id="100451" level="14">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Classes\\exefile\\shell\\open\\command</field>
+    <description>Persistence: EXE file handler hijacked - CRITICAL</description>
+    <mitre>
+      <id>T1546.001</id>
+    </mitre>
+    <group>file_association,exe_handler,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- COM OBJECT HIJACKING -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: COM Object Registry Modification
+  -->
+  <rule id="100460" level="8">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\CLSID\\{[0-9a-f-]+}\\(InprocServer32|LocalServer32)</field>
+    <description>Persistence: COM object registry modified - $(win.eventdata.targetObject)</description>
+    <mitre>
+      <id>T1546.015</id>
+    </mitre>
+    <group>com_hijacking,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- APPINIT_DLLS PERSISTENCE -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: AppInit_DLLs Modification
+  DLLs loaded into every process
+  -->
+  <rule id="100470" level="14">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Windows\\CurrentVersion\\Windows\\AppInit_DLLs</field>
+    <description>Persistence: AppInit_DLLs registry modified - CRITICAL</description>
+    <mitre>
+      <id>T1546.010</id>
+    </mitre>
+    <group>appinit_dlls,critical,</group>
+  </rule>
+
+  <!-- ================================================================== -->
+  <!-- IMAGE FILE EXECUTION OPTIONS -->
+  <!-- ================================================================== -->
+
+  <!-- 
+  Rule: IFEO Debugger Persistence
+  Image File Execution Options - debugger key abuse
+  -->
+  <rule id="100480" level="12">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Image File Execution Options\\[^\\]+\\Debugger</field>
+    <description>Persistence: IFEO Debugger set - potential persistence - $(win.eventdata.details)</description>
+    <mitre>
+      <id>T1546.012</id>
+    </mitre>
+    <group>ifeo,debugger,</group>
+  </rule>
+
+  <!-- 
+  Rule: IFEO GlobalFlag Abuse
+  Silent Process Exit monitoring abuse
+  -->
+  <rule id="100481" level="12">
+    <if_sid>61612</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\Image File Execution Options\\[^\\]+\\GlobalFlag</field>
+    <description>Persistence: IFEO GlobalFlag modified - potential silent process exit abuse</description>
+    <mitre>
+      <id>T1546.012</id>
+    </mitre>
+    <group>ifeo,globalflag,</group>
+  </rule>
+
+</group>
+
+<!--
+================================================================================
+TESTING INSTRUCTIONS
+================================================================================
+
+Safe Test Commands (Run in isolated lab):
+
+1. Add Run Key Entry:
+   reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v TestKey /t REG_SZ /d "calc.exe" /f
+   
+   Cleanup:
+   reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v TestKey /f
+
+2. Create Startup Folder Shortcut:
+   echo test > "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\test.txt"
+   
+   Cleanup:
+   del "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\test.txt"
+
+3. Create Scheduled Task:
+   schtasks /create /tn "TestTask" /tr "calc.exe" /sc onlogon
+   
+   Cleanup:
+   schtasks /delete /tn "TestTask" /f
+
+4. View Registry Run Keys:
+   reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
+   reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+
+Expected Alerts:
+- Level 8: Scheduled task registry, service registry, COM hijacking
+- Level 10: Run key modification, startup folder, service ImagePath
+- Level 12: HKLM Run key, Winlogon Notify, IFEO
+- Level 14: Suspicious path in Run key, Winlogon Shell/Userinit, AppInit_DLLs
+
+================================================================================
+-->
+

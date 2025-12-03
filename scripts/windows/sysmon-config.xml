@@ -1,0 +1,325 @@
+<!--
+================================================================================
+SYSMON CONFIGURATION FOR SOC MONITORING
+================================================================================
+
+This configuration is optimized for security monitoring and detection.
+Based on SwiftOnSecurity's config with additional security-focused rules.
+
+Version: 1.0
+Author: Home SOC Lab
+
+Key Event IDs:
+  1  - Process Create
+  2  - File creation time changed
+  3  - Network connection
+  5  - Process terminated
+  6  - Driver loaded
+  7  - Image loaded
+  8  - CreateRemoteThread
+  9  - RawAccessRead
+  10 - ProcessAccess
+  11 - FileCreate
+  12 - RegistryEvent (Object create/delete)
+  13 - RegistryEvent (Value Set)
+  14 - RegistryEvent (Key/Value Rename)
+  15 - FileCreateStreamHash
+  17 - PipeEvent (Pipe Created)
+  18 - PipeEvent (Pipe Connected)
+  19 - WmiEvent (WmiEventFilter)
+  20 - WmiEvent (WmiEventConsumer)
+  21 - WmiEvent (WmiEventConsumerToFilter)
+  22 - DNSEvent (DNS query)
+  23 - FileDelete
+  24 - ClipboardChange
+  25 - ProcessTampering
+  26 - FileDeleteDetected
+
+================================================================================
+-->
+
+<Sysmon schemaversion="4.90">
+  
+  <!-- Hash algorithms to use -->
+  <HashAlgorithms>SHA256,IMPHASH</HashAlgorithms>
+  
+  <!-- Check for certificate revocation -->
+  <CheckRevocation>true</CheckRevocation>
+  
+  <!-- DNS query logging -->
+  <DnsLookup>true</DnsLookup>
+  
+  <EventFiltering>
+    
+    <!-- ================================================================== -->
+    <!-- PROCESS CREATION (Event ID 1) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="ProcessCreate" groupRelation="or">
+      <ProcessCreate onmatch="exclude">
+        <!-- Exclude noisy but benign processes -->
+        <Image condition="is">C:\Windows\System32\backgroundTaskHost.exe</Image>
+        <Image condition="is">C:\Windows\System32\RuntimeBroker.exe</Image>
+        <Image condition="is">C:\Windows\System32\taskhostw.exe</Image>
+        <Image condition="is">C:\Windows\System32\SearchProtocolHost.exe</Image>
+        <Image condition="is">C:\Windows\System32\SearchFilterHost.exe</Image>
+        <Image condition="is">C:\Windows\System32\SearchIndexer.exe</Image>
+        
+        <!-- Windows Update -->
+        <Image condition="is">C:\Windows\System32\MoUsoCoreWorker.exe</Image>
+        <Image condition="is">C:\Windows\System32\musNotificationUx.exe</Image>
+        
+        <!-- Wazuh agent (if running) -->
+        <Image condition="contains">ossec-agent</Image>
+        <ParentImage condition="contains">ossec-agent</ParentImage>
+      </ProcessCreate>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- NETWORK CONNECTIONS (Event ID 3) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="NetworkConnect" groupRelation="or">
+      <NetworkConnect onmatch="exclude">
+        <!-- Exclude noisy legitimate network activity -->
+        <Image condition="is">C:\Windows\System32\svchost.exe</Image>
+        <Image condition="end with">OneDrive.exe</Image>
+        <Image condition="end with">chrome.exe</Image>
+        <Image condition="end with">firefox.exe</Image>
+        <Image condition="end with">msedge.exe</Image>
+        
+        <!-- Localhost connections -->
+        <DestinationIp condition="is">127.0.0.1</DestinationIp>
+        <DestinationIp condition="is">::1</DestinationIp>
+        
+        <!-- Wazuh agent -->
+        <Image condition="contains">ossec-agent</Image>
+      </NetworkConnect>
+    </RuleGroup>
+    
+    <!-- Include suspicious network activity -->
+    <RuleGroup name="NetworkConnect" groupRelation="or">
+      <NetworkConnect onmatch="include">
+        <!-- PowerShell network connections -->
+        <Image condition="end with">powershell.exe</Image>
+        <Image condition="end with">pwsh.exe</Image>
+        
+        <!-- Script hosts -->
+        <Image condition="end with">wscript.exe</Image>
+        <Image condition="end with">cscript.exe</Image>
+        <Image condition="end with">mshta.exe</Image>
+        
+        <!-- Suspicious ports -->
+        <DestinationPort condition="is">4444</DestinationPort>
+        <DestinationPort condition="is">5555</DestinationPort>
+        <DestinationPort condition="is">6666</DestinationPort>
+        <DestinationPort condition="is">1234</DestinationPort>
+        <DestinationPort condition="is">9001</DestinationPort>
+        
+        <!-- cmd.exe network -->
+        <Image condition="end with">cmd.exe</Image>
+      </NetworkConnect>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- IMAGE LOADED (Event ID 7) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="ImageLoad" groupRelation="or">
+      <ImageLoad onmatch="include">
+        <!-- Suspicious DLLs -->
+        <ImageLoaded condition="end with">clr.dll</ImageLoaded>
+        <ImageLoaded condition="end with">clrjit.dll</ImageLoaded>
+        <ImageLoaded condition="end with">mscoree.dll</ImageLoaded>
+        <ImageLoaded condition="end with">mscorlib.dll</ImageLoaded>
+        
+        <!-- Potentially malicious DLL locations -->
+        <ImageLoaded condition="contains">\Temp\</ImageLoaded>
+        <ImageLoaded condition="contains">\Downloads\</ImageLoaded>
+        <ImageLoaded condition="contains">\AppData\Local\Temp\</ImageLoaded>
+      </ImageLoad>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- CREATE REMOTE THREAD (Event ID 8) -->
+    <!-- ================================================================== -->
+    <!-- Log ALL CreateRemoteThread - high value, low volume -->
+    <RuleGroup name="CreateRemoteThread" groupRelation="or">
+      <CreateRemoteThread onmatch="exclude">
+        <!-- Known legitimate remote threads -->
+        <SourceImage condition="is">C:\Windows\System32\csrss.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\wininit.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\winlogon.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\services.exe</SourceImage>
+      </CreateRemoteThread>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- PROCESS ACCESS (Event ID 10) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="ProcessAccess" groupRelation="or">
+      <ProcessAccess onmatch="include">
+        <!-- LSASS access (credential theft) -->
+        <TargetImage condition="is">C:\Windows\System32\lsass.exe</TargetImage>
+        
+        <!-- High privilege access to processes -->
+        <GrantedAccess condition="is">0x1fffff</GrantedAccess>
+        <GrantedAccess condition="is">0x1f0fff</GrantedAccess>
+        <GrantedAccess condition="is">0x1f1fff</GrantedAccess>
+        <GrantedAccess condition="is">0x143a</GrantedAccess>
+      </ProcessAccess>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- FILE CREATE (Event ID 11) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="FileCreate" groupRelation="or">
+      <FileCreate onmatch="include">
+        <!-- Executables in suspicious locations -->
+        <TargetFilename condition="contains">\Temp\</TargetFilename>
+        <TargetFilename condition="contains">\AppData\Local\Temp\</TargetFilename>
+        <TargetFilename condition="contains">\Downloads\</TargetFilename>
+        
+        <!-- Startup folders -->
+        <TargetFilename condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
+        <TargetFilename condition="contains">\Startup\</TargetFilename>
+        
+        <!-- Script files -->
+        <TargetFilename condition="end with">.ps1</TargetFilename>
+        <TargetFilename condition="end with">.bat</TargetFilename>
+        <TargetFilename condition="end with">.cmd</TargetFilename>
+        <TargetFilename condition="end with">.vbs</TargetFilename>
+        <TargetFilename condition="end with">.js</TargetFilename>
+        <TargetFilename condition="end with">.hta</TargetFilename>
+        
+        <!-- Executables -->
+        <TargetFilename condition="end with">.exe</TargetFilename>
+        <TargetFilename condition="end with">.dll</TargetFilename>
+        <TargetFilename condition="end with">.scr</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- REGISTRY EVENTS (Event ID 12, 13, 14) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="RegistryEvent" groupRelation="or">
+      <RegistryEvent onmatch="include">
+        <!-- Persistence locations -->
+        <TargetObject condition="contains">\CurrentVersion\Run</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\RunOnce</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\RunServices</TargetObject>
+        <TargetObject condition="contains">\Winlogon</TargetObject>
+        <TargetObject condition="contains">\Image File Execution Options</TargetObject>
+        <TargetObject condition="contains">\AppInit_DLLs</TargetObject>
+        
+        <!-- Services -->
+        <TargetObject condition="contains">\Services\</TargetObject>
+        
+        <!-- COM hijacking -->
+        <TargetObject condition="contains">\CLSID\</TargetObject>
+        <TargetObject condition="contains">\InprocServer32</TargetObject>
+        
+        <!-- Scheduled tasks -->
+        <TargetObject condition="contains">\Schedule\TaskCache</TargetObject>
+        
+        <!-- Security settings -->
+        <TargetObject condition="contains">\Policies\Microsoft\Windows\</TargetObject>
+        <TargetObject condition="contains">\Policies\Microsoft\PowerShell</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- PIPE EVENTS (Event ID 17, 18) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="PipeEvent" groupRelation="or">
+      <PipeEvent onmatch="include">
+        <!-- Known attack tool pipes -->
+        <PipeName condition="contains">psexec</PipeName>
+        <PipeName condition="contains">paexec</PipeName>
+        <PipeName condition="contains">remcom</PipeName>
+        <PipeName condition="contains">csexec</PipeName>
+        
+        <!-- Cobalt Strike -->
+        <PipeName condition="contains">msagent_</PipeName>
+        <PipeName condition="contains">MSSE-</PipeName>
+        <PipeName condition="contains">postex_</PipeName>
+        
+        <!-- Meterpreter -->
+        <PipeName condition="contains">meterpreter</PipeName>
+      </PipeEvent>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- WMI EVENTS (Event ID 19, 20, 21) -->
+    <!-- ================================================================== -->
+    <!-- Log ALL WMI subscription events - high value, low volume -->
+    <RuleGroup name="WmiEvent" groupRelation="or">
+      <WmiEvent onmatch="exclude">
+        <!-- Exclude nothing - these are all valuable -->
+      </WmiEvent>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- DNS QUERIES (Event ID 22) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="DnsQuery" groupRelation="or">
+      <DnsQuery onmatch="exclude">
+        <!-- Exclude common/noisy domains -->
+        <QueryName condition="end with">.microsoft.com</QueryName>
+        <QueryName condition="end with">.windows.com</QueryName>
+        <QueryName condition="end with">.windowsupdate.com</QueryName>
+        <QueryName condition="end with">.office.com</QueryName>
+        <QueryName condition="end with">.office365.com</QueryName>
+        <QueryName condition="end with">.live.com</QueryName>
+        <QueryName condition="end with">.msftncsi.com</QueryName>
+        <QueryName condition="is">wpad</QueryName>
+        <QueryName condition="is">isatap</QueryName>
+      </DnsQuery>
+    </RuleGroup>
+    
+    <!-- Include suspicious DNS -->
+    <RuleGroup name="DnsQuery" groupRelation="or">
+      <DnsQuery onmatch="include">
+        <!-- Suspicious TLDs -->
+        <QueryName condition="end with">.tk</QueryName>
+        <QueryName condition="end with">.pw</QueryName>
+        <QueryName condition="end with">.cc</QueryName>
+        <QueryName condition="end with">.ru</QueryName>
+        <QueryName condition="end with">.cn</QueryName>
+        <QueryName condition="end with">.top</QueryName>
+        <QueryName condition="end with">.xyz</QueryName>
+        
+        <!-- Raw IP DNS queries -->
+        <QueryName condition="begin with">192.</QueryName>
+        <QueryName condition="begin with">10.</QueryName>
+        <QueryName condition="begin with">172.</QueryName>
+      </DnsQuery>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- FILE DELETE (Event ID 23, 26) -->
+    <!-- ================================================================== -->
+    <RuleGroup name="FileDelete" groupRelation="or">
+      <FileDelete onmatch="include">
+        <!-- Log deletion of executables and scripts -->
+        <TargetFilename condition="end with">.exe</TargetFilename>
+        <TargetFilename condition="end with">.dll</TargetFilename>
+        <TargetFilename condition="end with">.ps1</TargetFilename>
+        <TargetFilename condition="end with">.bat</TargetFilename>
+        <TargetFilename condition="end with">.vbs</TargetFilename>
+        
+        <!-- System file deletions -->
+        <TargetFilename condition="contains">\Windows\System32\</TargetFilename>
+      </FileDelete>
+    </RuleGroup>
+    
+    <!-- ================================================================== -->
+    <!-- PROCESS TAMPERING (Event ID 25) -->
+    <!-- ================================================================== -->
+    <!-- Log ALL process tampering - critical security event -->
+    <RuleGroup name="ProcessTampering" groupRelation="or">
+      <ProcessTampering onmatch="exclude">
+        <!-- Log everything -->
+      </ProcessTampering>
+    </RuleGroup>
+    
+  </EventFiltering>
+</Sysmon>
+
