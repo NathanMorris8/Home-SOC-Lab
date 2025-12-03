@@ -143,6 +143,7 @@ Home-SOC-Lab/
 │   └── 🖼️ diagram.png                    # Network architecture diagram
 │
 ├── 📁 setup/
+│   ├── 📄 vm-setup-guide.md              # Complete VM setup with VirtualBox
 │   ├── 📄 wazuh-setup.md                 # Wazuh server installation guide
 │   ├── 📄 windows-agent-setup.md         # Windows agent + Sysmon setup
 │   └── 📄 linux-agent-setup.md           # Linux agent setup
@@ -187,6 +188,9 @@ Home-SOC-Lab/
 - Minimum 16GB RAM (recommended: 32GB)
 - 100GB+ free disk space
 - Basic networking knowledge
+
+### 🖥️ New to Virtual Machines?
+📘 **Start here:** [Complete VM Setup Guide](setup/vm-setup-guide.md) - Step-by-step instructions for creating all virtual machines with VirtualBox.
 
 ### Installation Steps
 
@@ -295,6 +299,7 @@ Use these for your resume/CV:
 
 | Document | Description |
 |----------|-------------|
+| [VM Setup Guide](setup/vm-setup-guide.md) | **Start here!** Complete VirtualBox setup |
 | [Architecture](architecture/architecture.md) | Detailed system architecture |
 | [Wazuh Setup](setup/wazuh-setup.md) | Server installation guide |
 | [Windows Setup](setup/windows-agent-setup.md) | Windows agent configuration |
